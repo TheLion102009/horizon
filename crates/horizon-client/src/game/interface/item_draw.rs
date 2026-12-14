@@ -760,6 +760,7 @@ impl Game<'_> {
             lights: (hdr_light == 0).then_some(lights),
             glint: self.glint(),
             tier: hdr_tier,
+            core: self.gui.atlas.core_models(),
         };
         state.submit(
             &self.pack.item_renderer,
@@ -783,6 +784,7 @@ impl Game<'_> {
             lights: None,
             glint: self.glint(),
             tier: state.hdr_tier,
+            core: self.gui.atlas.core_models(),
         };
         state.submit(
             &self.pack.item_renderer,

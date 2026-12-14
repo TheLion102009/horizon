@@ -50,7 +50,7 @@ impl TextShaders {
         self.gui.is_some() || self.gui_grayscale.is_some()
     }
 
-    pub(crate) fn has_world(&self) -> bool {
+    pub fn has_world(&self) -> bool {
         self.world.is_some()
             || self.world_grayscale.is_some()
             || self.see_through.is_some()
@@ -120,7 +120,11 @@ impl super::Renderer {
 
     pub(super) fn prepare_world_text(&mut self) {
         if let Some(core) = &mut self.core_text {
-            core.prepare(&self.device, (&self.lightmap_view, &self.lightmap_sampler));
+            core.prepare(
+                &self.device,
+                (&self.lightmap_view, &self.lightmap_sampler),
+                self.hud.atlas_texture.as_ref(),
+            );
         }
     }
 
@@ -175,6 +179,8 @@ pub(super) struct CoreText {
     pages: Option<FontPages>,
     page_generation: u64,
     groups: Vec<(PageKind, wgpu::BindGroup)>,
+    /// The atlas that sprite glyphs (`hud::ATLAS_PAGE`) sample, and its bindings.
+    atlas: Option<(wgpu::Texture, wgpu::BindGroup)>,
     uniform: wgpu::Buffer,
 }
 
@@ -363,6 +369,7 @@ impl CoreText {
             pages: shaders.pages.clone(),
             page_generation: 0,
             groups: Vec::new(),
+            atlas: None,
             uniform,
         })
     }
@@ -371,7 +378,28 @@ impl CoreText {
         self.polygon_offset.iter().any(Option::is_some)
     }
 
-    fn prepare(&mut self, device: &wgpu::Device, lightmap: (&wgpu::TextureView, &wgpu::Sampler)) {
+    fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        lightmap: (&wgpu::TextureView, &wgpu::Sampler),
+        atlas: Option<&wgpu::Texture>,
+    ) {
+        if let Some(texture) = atlas
+            && self
+                .atlas
+                .as_ref()
+                .is_none_or(|(bound, _)| bound != texture)
+        {
+            let view = texture.create_view(&Default::default());
+            let group = Self::group(
+                device,
+                &self.layout,
+                &self.uniform,
+                (&view, &self.sampler),
+                lightmap,
+            );
+            self.atlas = Some((texture.clone(), group));
+        }
         let Some(pages) = &self.pages else { return };
         let generation = pages.generation();
         if self.page_generation != generation {
@@ -477,11 +505,17 @@ impl CoreText {
             while quads.next_if_eq(&page).is_some() {
                 end += 1;
             }
-            let pack = page.checked_sub(1).and_then(|id| {
-                let (kind, group) = self.groups.get(id as usize)?;
-                let index = usize::from(*kind == PageKind::Grayscale);
-                Some((pipelines[index].as_ref()?, group))
-            });
+            let pack = if page == crate::hud::ATLAS_PAGE {
+                // `RenderTypes.text(atlas)`: a sprite glyph is colour, never grayscale.
+                let group = self.atlas.as_ref().map(|(_, group)| group);
+                pipelines[0].as_ref().zip(group)
+            } else {
+                page.checked_sub(1).and_then(|id| {
+                    let (kind, group) = self.groups.get(id as usize)?;
+                    let index = usize::from(*kind == PageKind::Grayscale);
+                    Some((pipelines[index].as_ref()?, group))
+                })
+            };
             draw(start..end, pack);
             start = end;
         }

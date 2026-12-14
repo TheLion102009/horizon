@@ -254,6 +254,7 @@ fn translated_world_text_binds_real_pages_in_normal_offset_and_see_through_runs(
     core.prepare(
         &device,
         (&light, &device.create_sampler(&Default::default())),
+        None,
     );
     let color = texture(
         wgpu::TextureFormat::Rgba8Unorm,
